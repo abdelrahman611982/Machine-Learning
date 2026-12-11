@@ -94,52 +94,12 @@ ul { margin: 2px 0 7px; } li { margin-bottom: 2px; }
 
 <h2>4. Experimental Setup</h2>
 <p><b>Datasets.</b> Four public multiclass tabular datasets (Table 1). OpenML versions are pinned by id.</p>
-<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 1.</b> Datasets. The second half of the classes (by label index) are made minority classes.</caption>
-  <thead>
-    <tr style="text-align: right;">
-      <th>Dataset</th>
-      <th>Source</th>
-      <th>Samples</th>
-      <th>Features</th>
-      <th>Classes</th>
-      <th>Minority classes</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>digits</td>
-      <td>UCI Optical Digits (scikit-learn)</td>
-      <td>1,797</td>
-      <td>64</td>
-      <td>10</td>
-      <td>5</td>
-    </tr>
-    <tr>
-      <td>pendigits</td>
-      <td>UCI Pen Digits (OpenML id 32)</td>
-      <td>10,992</td>
-      <td>16</td>
-      <td>10</td>
-      <td>5</td>
-    </tr>
-    <tr>
-      <td>satimage</td>
-      <td>Statlog Landsat Satellite (OpenML id 182)</td>
-      <td>6,430</td>
-      <td>36</td>
-      <td>6</td>
-      <td>3</td>
-    </tr>
-    <tr>
-      <td>letter</td>
-      <td>UCI Letter Recognition (OpenML id 6)</td>
-      <td>20,000</td>
-      <td>16</td>
-      <td>26</td>
-      <td>13</td>
-    </tr>
-  </tbody>
-</table>
+<table class="tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 1.</b> Datasets. The second half of the classes (by label index) are made minority classes.</caption><thead><tr><th>Dataset</th><th>Source</th><th>Samples</th><th>Features</th><th>Classes</th><th>Minority classes</th></tr></thead><tbody>
+<tr><td>digits</td><td>UCI Optical Digits (scikit-learn)</td><td>1,797</td><td>64</td><td>10</td><td>5</td></tr>
+<tr><td>pendigits</td><td>UCI Pen Digits (OpenML id 32)</td><td>10,992</td><td>16</td><td>10</td><td>5</td></tr>
+<tr><td>satimage</td><td>Statlog Landsat Satellite (OpenML id 182)</td><td>6,430</td><td>36</td><td>6</td><td>3</td></tr>
+<tr><td>letter</td><td>UCI Letter Recognition (OpenML id 6)</td><td>20,000</td><td>16</td><td>26</td><td>13</td></tr>
+</tbody></table>
 <p><b>Controlled imbalance.</b> For each imbalance ratio ρ ∈ {1, 5, 10, 20, 50}, every minority class keeps a random 1/ρ of its examples (at least 5); majority classes are unchanged. ρ = 1 is the original data.</p>
 <p><b>Splits and leakage control.</b> Each class is split separately into 60% training, 20% calibration and 20% test, so all classes appear in all three sets. The sets do not overlap. The model and its feature scaler are fitted on training data only; calibration data are used only to compute thresholds; test data only to measure results. RP's grouping uses training counts only.</p>
 <p><b>Models.</b> Logistic Regression (with standardisation, max 3000 iterations) and Random Forest (200 trees), from scikit-learn 1.3.2 [27]. We keep default hyperparameters on purpose: the study is about the set-prediction step, which must work on top of any model.</p>
@@ -669,7 +629,7 @@ ul { margin: 2px 0 7px; } li { margin-bottom: 2px; }
 <h2>7. Conclusion</h2>
 <p>We studied how class imbalance affects conformal prediction for rare classes. Marginal CP keeps its 90% promise on average but can cover rare classes as little as 14% of the time; class-conditional CP restores coverage but, once a class has fewer than 1/α − 1 calibration points, does so by placing that class in every set. Our simple Rare-Pooled CP keeps a finite-sample guarantee for the rare group and, where pooling is active, meets the target with sets 71% smaller than class-conditional CP. Future work includes choosing the pooling rule from data, combining RP with clustered CP, and testing on naturally imbalanced, high-stakes datasets.</p>
 
-<p class="small"><b>Reproducibility.</b> All code is publicly available on GitHub. <code>python run_all.py</code> regenerates every number, table and figure (fixed seeds 0–9; Python 3.9.13, numpy 1.26.4, pandas 2.1.4, scikit-learn 1.3.2, matplotlib 3.8.2). Two consecutive runs produced byte-identical result files.</p>
+<p class="small"><b>Reproducibility.</b> All code is publicly available on GitHub in a single Jupyter notebook (<code>conformal_imbalance.ipynb</code>); running it from top to bottom regenerates every number, table and figure (fixed seeds 0–9; Python 3.9.13, numpy 1.26.4, pandas 2.1.4, scikit-learn 1.3.2, matplotlib 3.8.2). Repeated runs produced identical result files.</p>
 
 <h2>References</h2>
 <ol class="refs">

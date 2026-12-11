@@ -1,5 +1,5 @@
 Dataset,Min. cal. / minority class,LAC,APS,CC-LAC,RP-LAC,RP-APS
-digits,3,0.397 ± 0.133<br><small>size 0.92</small>,0.922 ± 0.063<br><small>size 1.23</small>,1.000 ± 0.000<br><small>size 5.85</small>,0.900 ± 0.067<br><small>size 0.99</small>,0.894 ± 0.071<br><small>size 1.32</small>
-pendigits,21,0.586 ± 0.041<br><small>size 0.91</small>,0.922 ± 0.022<br><small>size 1.04</small>,0.927 ± 0.029<br><small>size 0.96</small>,0.927 ± 0.029<br><small>size 0.96</small>,0.899 ± 0.035<br><small>size 1.09</small>
-satimage,12,0.338 ± 0.051<br><small>size 0.91</small>,0.809 ± 0.033<br><small>size 1.05</small>,0.908 ± 0.058<br><small>size 1.41</small>,0.908 ± 0.058<br><small>size 1.41</small>,0.910 ± 0.064<br><small>size 1.52</small>
-letter,15,0.665 ± 0.028<br><small>size 1.32</small>,0.841 ± 0.019<br><small>size 2.17</small>,0.953 ± 0.013<br><small>size 4.05</small>,0.953 ± 0.013<br><small>size 4.05</small>,0.947 ± 0.014<br><small>size 4.68</small>
+digits,3,0.397 ± 0.133  (size 0.92),0.922 ± 0.063  (size 1.23),1.000 ± 0.000  (size 5.85),0.900 ± 0.067  (size 0.99),0.894 ± 0.071  (size 1.32)
+pendigits,21,0.586 ± 0.041  (size 0.91),0.922 ± 0.022  (size 1.04),0.927 ± 0.029  (size 0.96),0.927 ± 0.029  (size 0.96),0.899 ± 0.035  (size 1.09)
+satimage,12,0.338 ± 0.051  (size 0.91),0.809 ± 0.033  (size 1.05),0.908 ± 0.058  (size 1.41),0.908 ± 0.058  (size 1.41),0.910 ± 0.064  (size 1.52)
+letter,15,0.665 ± 0.028  (size 1.32),0.841 ± 0.019  (size 2.17),0.953 ± 0.013  (size 4.05),0.953 ± 0.013  (size 4.05),0.947 ± 0.014  (size 4.68)

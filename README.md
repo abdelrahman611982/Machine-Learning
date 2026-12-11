@@ -1,80 +1,51 @@
 # Conformal Prediction Under Class Imbalance: A Controlled Benchmark and a Simple Rare-Pooled Fix
 
-Code for the paper *"Conformal Prediction Under Class Imbalance: A Controlled Benchmark and a Simple Rare-Pooled Fix"*.
+The whole project is in **one notebook**: [`conformal_imbalance.ipynb`](conformal_imbalance.ipynb).
 
 **Question.** Conformal prediction promises that a prediction *set* contains the true label 90% of the time.
-Does this promise still hold for **rare (minority) classes** when the data are imbalanced, and what does it cost to fix it?
+Does this still hold for **rare (minority) classes** when the data is imbalanced, and what does it cost to fix it?
 
-**What this repository does**
-- Benchmarks 9 set-prediction methods (1 non-conformal baseline + 3 marginal conformal + 3 class-conditional conformal + 2 versions of our proposed **Rare-Pooled (RP)** method)
-- on 4 public tabular datasets, 2 classifiers (Logistic Regression and Random Forest), 5 imbalance ratios (1, 5, 10, 20, 50), 3 target levels (α = 0.05, 0.10, 0.20)
-- with **10 repeated runs** (seeds 0-9) and reports **mean ± SD**.
+**What the notebook does**
+- Compares 9 methods: 1 non-conformal baseline (Naive), 3 marginal conformal (LAC, APS, RAPS), 3 class-conditional conformal (CC-LAC, CC-APS, CC-RAPS) and 2 versions of our **Rare-Pooled (RP)** method
+- on 4 public datasets, 2 models (Logistic Regression, Random Forest), 5 imbalance ratios (1, 5, 10, 20, 50) and 3 target levels (α = 0.05, 0.10, 0.20)
+- with **10 repeated runs** (seeds 0-9), reported as **mean ± SD**.
 
 ## 1. Setup
-
-Tested with **Python 3.9.13** on Windows 11 (CPU only, no GPU needed).
+Tested with **Python 3.9.13** on Windows 11 (CPU only, no GPU).
 
 ```bash
-git clone <this-repo-url>
-cd <repo-folder>
-python -m venv venv
-# Windows:  venv\Scripts\activate      Linux/macOS:  source venv/bin/activate
 pip install -r requirements.txt
 ```
+Versions (pinned in `requirements.txt`): numpy 1.26.4, scipy 1.11.4, pandas 2.1.4, scikit-learn 1.3.2, matplotlib 3.8.2, jupyter.
 
-Library versions (pinned in `requirements.txt`): numpy 1.26.4, scipy 1.11.4, pandas 2.1.4, scikit-learn 1.3.2, matplotlib 3.8.2.
-
-> Windows note: if you get `DLL load failed ... The filename or extension is too long`, create the virtual
-> environment in a short path (for example `C:\venv`).
-
-## 2. Run (reproduces every number in the paper)
-
+## 2. Run
+Open `conformal_imbalance.ipynb` in Jupyter (or VS Code) and choose **Run All**. It takes about 2-3 minutes.
+Or from the command line:
 ```bash
-python run_all.py
+jupyter nbconvert --to notebook --execute conformal_imbalance.ipynb
 ```
-
-Takes about 2-3 minutes on a laptop. It
-1. downloads the datasets (first run only, cached in `data/`),
-2. runs all experiments and writes `results/raw_results.csv` (one row per dataset × model × ratio × seed × α × method),
-3. writes the paper's tables to `results/tables/` and figures to `results/figures/`.
-
-You can also run the two steps separately: `python src/experiment.py` then `python src/make_report.py` (from the repository root).
+It downloads the datasets (first run only, into `data/`), runs all experiments, and writes
+`results/raw_results.csv`, the tables in `results/tables/` and the figures in `results/figures/`.
 
 ## 3. Data
-
 | Dataset | Source | Samples | Features | Classes |
 |---|---|---|---|---|
-| digits | UCI Optical Digits, bundled with scikit-learn (`load_digits`) | 1,797 | 64 | 10 |
+| digits | UCI Optical Digits, bundled with scikit-learn | 1,797 | 64 | 10 |
 | pendigits | UCI Pen-Based Digits, OpenML id **32** | 10,992 | 16 | 10 |
 | satimage | Statlog Landsat Satellite, OpenML id **182** | 6,430 | 36 | 6 |
 | letter | UCI Letter Recognition, OpenML id **6** | 20,000 | 16 | 26 |
 
-OpenML datasets are fetched by their fixed id with `sklearn.datasets.fetch_openml(data_id=...)`, so the exact version is pinned.
+## 4. Reproducibility
+- **Fixed seeds:** seeds 0-9 control the imbalance, the split, the Random Forest and the APS/RAPS randomness. Running the notebook again gives the same `raw_results.csv`.
+- **Splits:** stratified 60% train / 20% calibration / 20% test inside each class; the three parts never overlap.
+- **No leakage:** the model (and its scaler) is trained on the training part only; the calibration part is used only for thresholds; the test part only for results. RP decides rare classes from training counts only.
 
-## 4. Reproducibility details
-- **Fixed seeds:** seeds 0-9 control the imbalance subsampling, the data split, the Random Forest and the APS/RAPS randomisation. Running `run_all.py` twice gives byte-identical `raw_results.csv`.
-- **Splits:** stratified 60% train / 20% calibration / 20% test, built separately inside each class. The three sets never overlap.
-- **No leakage:** the classifier (and the `StandardScaler` inside the Logistic-Regression pipeline) is fitted on the training set only; the calibration set is used only to compute conformal thresholds; the test set is used only for evaluation. The RP grouping is decided from training counts only.
-- **Imbalance protocol:** the second half of the classes (by label index) are minority classes; each keeps 1/ratio of its samples (min. 5).
-
-## 5. Repository structure
+## 5. Files
 ```
-run_all.py              one-command reproduction
-requirements.txt        pinned library versions
-src/data.py             dataset loading, imbalance, stratified 3-way split
-src/conformal.py        conformal scores (LAC/APS/RAPS), marginal / class-conditional / rare-pooled calibration, metrics
-src/experiment.py       full experimental grid
-src/make_report.py      tables and figures
-results/raw_results.csv all raw results
-results/tables/         Tables 1-4 of the paper (CSV + HTML)
-results/figures/        Figures 1-3 of the paper
-paper/                  the paper (PDF)
+conformal_imbalance.ipynb   the whole project (code + results + figures)
+requirements.txt            library versions
+results/raw_results.csv     all raw results (10,800 rows)
+results/tables/             Tables 2-5 of the paper
+results/figures/            Figures 1-3 of the paper
+paper/paper.pdf             the paper
 ```
-
-## 6. Methods in one line each
-| Name | Type | Threshold |
-|---|---|---|
-| Naive | not conformal | add labels until the model's own probabilities sum to 1-α |
-| LAC / APS / RAPS | marginal conformal | one threshold for all classes |
-| CC-LAC / CC-APS / CC-RAPS | class-conditional (Mondrian) | one threshold per class |
-| **RP-LAC / RP-APS (ours)** | rare-pooled | own threshold for frequent classes, one shared threshold for rare classes (rare = fewer than 3·⌈1/α⌉ training samples) |
