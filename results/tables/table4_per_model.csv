@@ -1,0 +1,3 @@
+Model,Accuracy,Naive,LAC,CC-LAC,RP-LAC
+Logistic Regression,0.923 ± 0.004,0.907<br><small>size 1.58</small>,0.538<br><small>size 1.11</small>,0.942<br><small>size 3.13</small>,0.919<br><small>size 1.91</small>
+Random Forest,0.960 ± 0.003,0.963<br><small>size 2.07</small>,0.455<br><small>size 0.92</small>,0.952<br><small>size 3.01</small>,0.925<br><small>size 1.79</small>

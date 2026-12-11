@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Conformal Prediction Under Class Imbalance</title>
+<style>
+@page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+body { font-family: "Times New Roman", Times, serif; font-size: 10.6pt; line-height: 1.38; color: #000; }
+h1 { font-size: 17pt; text-align: center; margin: 0 0 6px; line-height: 1.25; }
+.authors { text-align: center; font-size: 10.5pt; margin-bottom: 14px; }
+h2 { font-size: 12pt; margin: 16px 0 5px; text-transform: uppercase; letter-spacing: .3px; }
+h3 { font-size: 10.8pt; margin: 10px 0 4px; font-style: italic; }
+p { margin: 0 0 7px; text-align: justify; }
+.abstract { margin: 0 28px 10px; font-size: 10pt; }
+.abstract b { font-style: italic; }
+.kw { margin: 0 28px 12px; font-size: 9.6pt; }
+figure { margin: 10px 0; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 82%; }
+figcaption, .tcap { font-size: 9.3pt; text-align: justify; margin-top: 4px; }
+.tcap { margin: 10px 0 4px; }
+table.tbl { border-collapse: collapse; margin: 0 auto 10px; font-size: 8.6pt; page-break-inside: avoid; }
+table.tbl th { border-top: 1.4px solid #000; border-bottom: 1px solid #000; padding: 3px 6px; text-align: center; }
+table.tbl td { padding: 2px 6px; text-align: center; border-bottom: 0.4px solid #ddd; }
+table.tbl tr:last-child td { border-bottom: 1.4px solid #000; }
+.eq { text-align: center; margin: 6px 0 8px; font-style: italic; }
+.box { border: 1px solid #000; padding: 6px 10px; margin: 8px 0; page-break-inside: avoid; }
+ol.refs { font-size: 9pt; padding-left: 24px; }
+ol.refs li { margin-bottom: 2px; }
+.small { font-size: 9pt; }
+ul { margin: 2px 0 7px; } li { margin-bottom: 2px; }
+</style></head><body>
+
+<h1>Conformal Prediction Under Class Imbalance:<br>A Controlled Benchmark and a Simple Rare-Pooled Fix</h1>
+
+<div class="abstract"><b>Abstract</b> — Conformal prediction (CP) turns any classifier into a set-valued predictor that contains the true label with a user-chosen probability, for example 90%. This guarantee is <i>marginal</i>: it holds on average over all test points, not for each class. We ask how class imbalance affects this guarantee for rare classes on tabular data, and what it costs to repair it. We run a controlled benchmark of nine set-prediction methods (a non-conformal baseline, three marginal CP methods, three class-conditional CP methods, and our proposal) on four public datasets, two classifiers, five imbalance ratios (1 to 50) and three target levels, with 10 repeated runs. Three findings stand out. (i) Marginal CP always reaches about 90% overall coverage, but minority-class coverage collapses as imbalance grows; with the popular LAC score it falls from 0.874 to 0.142. (ii) Class-conditional CP restores minority coverage but becomes almost uninformative when a class has fewer than 1/α − 1 calibration examples, because its threshold becomes infinite and the rare label is added to every set (average set size 7.47 at ratio 50 versus 0.97 for marginal LAC). (iii) Our <i>Rare-Pooled</i> (RP) method gives each frequent class its own threshold and lets all rare classes share one pooled threshold, with groups decided from training data only so that the Mondrian guarantee is kept. In the seven settings where pooling is active, RP-LAC keeps minority coverage at or above 0.90 (mean 0.94) while cutting the average set size by 71% compared with class-conditional LAC (2.16 versus 7.55). We also report where RP fails: when the whole minority group has very few calibration points it falls back to marginal CP and inherits its poor minority coverage. All code, seeds and data sources are public.</div>
+<div class="kw"><b>Keywords:</b> conformal prediction, uncertainty quantification, class imbalance, class-conditional coverage, Mondrian conformal prediction, tabular data.</div>
+
+<h2>1. Introduction</h2>
+<p>A standard classifier returns one label. In high-stakes uses such as medical triage or fraud screening, users also need to know how much to trust that label. Conformal prediction (CP) [1], [2], [5] answers this need without assumptions on the data distribution or the model: from a held-out calibration set it builds a prediction <i>set</i> C(x) such that P(Y ∈ C(X)) ≥ 1 − α. Because it works on top of any trained model, CP has become one of the most active topics in trustworthy machine learning, with recent surveys [5], [6] and adoption in image classification [9], [10], medicine [17] and large language models.</p>
+<p>The CP guarantee is <i>marginal</i>: it is an average over all test points. In imbalanced data, where some classes are much rarer than others, an average dominated by the frequent classes can hide very poor coverage on the rare ones [12], [16], [29]. Rare classes are often exactly the ones that matter (a rare disease, a fraud case). Class-conditional or "Mondrian" CP [1], [12] fixes this in theory by calibrating each class separately, but it needs enough calibration examples <i>in every class</i>, which is exactly what imbalance takes away.</p>
+<p><b>Research question.</b> <i>On imbalanced tabular classification, how does the degree of imbalance affect the coverage of rare classes under marginal and class-conditional conformal prediction, and can a simple grouping of rare classes keep a valid guarantee while producing informative prediction sets?</i></p>
+<p><b>Gap.</b> Prior work either studies class-conditional CP with many classes on image benchmarks [14], studies label-conditional CP on naturally imbalanced datasets without controlling the degree of imbalance [29], or proposes general conditional guarantees that need extra modelling [15]. To our knowledge, no study varies the imbalance ratio in a controlled way on tabular data to show <i>when</i> class-conditional CP stops being useful, and no simple, assumption-free remedy for this regime has been benchmarked against the standard methods.</p>
+<p><b>Contributions.</b></p>
+<ul>
+<li>A <b>controlled, reproducible benchmark</b> of 9 methods × 4 datasets × 2 models × 5 imbalance ratios × 3 target levels × 10 seeds (10,800 evaluated configurations), reported as mean ± SD.</li>
+<li>A clear <b>explanation of the failure regime</b> of class-conditional CP: below 1/α − 1 calibration points per class the threshold is infinite, which we observe directly in the experiments.</li>
+<li>A <b>simple method, Rare-Pooled CP (RP)</b>, that pools rare classes into one calibration group chosen from training counts only. It keeps a finite-sample group guarantee and cuts the set size by 71% in the regimes where it is active.</li>
+<li>An <b>honest report of failures</b> (where RP falls back to marginal CP) and a practical guideline for practitioners.</li>
+</ul>
+
+<h2>2. Related Work</h2>
+<h3>2.1 Foundations of conformal prediction</h3>
+<p>CP was introduced by Vovk, Gammerman and Shafer [1]; a tutorial is given in [2]. The computationally cheap <i>split</i> (inductive) version, which we use, trains the model once and uses a separate calibration set [3], [4]. Recent reviews cover theory and new challenges [5], [6]. All these guarantees assume that calibration and test data are exchangeable; extensions handle covariate shift [19].</p>
+<h3>2.2 Score functions for classification</h3>
+<p>The non-conformity score decides the shape of the sets. LAC [7] uses one minus the probability of the label and gives the smallest sets on average. APS [8] adds up the probabilities of all labels ranked above the candidate and adapts set size to how hard the input is. RAPS [9] adds a penalty on low-ranked labels to shrink APS sets. SAPS [10] uses only the top probability and the label rank. Conformal training [11] learns the model and the sets together. Cauchois et al. [18] study validated confidence sets for multiclass and multilabel problems. These works mostly evaluate on balanced image benchmarks and report marginal coverage.</p>
+<h3>2.3 Conditional and class-conditional coverage</h3>
+<p>Exact coverage conditional on the input is impossible without assumptions [13]. A practical middle ground is <i>label-conditional</i> (Mondrian) CP, which calibrates each class separately and guarantees coverage per class [1], [12]. Löfström et al. [29] showed on 32 imbalanced datasets that label-conditional CP removes the bias towards the majority class. Ding et al. [14] noted that with many classes each class has few calibration points and proposed <i>clustered</i> CP, which groups classes with similar score distributions using part of the calibration data. Gibbs et al. [15] generalise conditional guarantees to families of covariate shifts. Our RP method also groups classes, but by a much simpler rule (training frequency), needs no clustering step, and is studied under controlled imbalance.</p>
+<h3>2.4 Class imbalance and fairness</h3>
+<p>Learning from imbalanced data is a classic problem [21], [22]; common fixes include resampling such as SMOTE [20]. Imbalance also harms calibration of predicted probabilities [23], which is why naive probability-based sets are unreliable. In the fairness literature, equalised coverage across groups has been proposed as a requirement [16], and fair conformal predictors have been built for medical imaging [17].</p>
+<h3>2.5 Tabular machine learning</h3>
+<p>On tabular data, tree ensembles such as Random Forests [26] remain strong and often beat deep networks [24], [25], so we use a Random Forest and a Logistic Regression [27]. Datasets come from UCI [30] and OpenML [28].</p>
+<p><b>Identified gap.</b> Across these themes, the effect of the <i>degree</i> of imbalance on class-conditional CP, the exact point where it degenerates, and a simple guaranteed remedy for that regime have not been studied together. This paper fills that gap.</p>
+
+<h2>3. Method</h2>
+<h3>3.1 Setup</h3>
+<p>We have K classes. A classifier f is trained on a training set and outputs probabilities p̂(x) = (p̂<sub>1</sub>(x), …, p̂<sub>K</sub>(x)). A separate calibration set {(x<sub>i</sub>, y<sub>i</sub>)}<sub>i=1..n</sub> and a test set are drawn from the same distribution. Given a target miscoverage α (for example 0.1), we want a set C(x) ⊆ {1, …, K}.</p>
+<h3>3.2 Non-conformity scores</h3>
+<p>A score s(x, y) is large when label y looks unlikely for x. We use three standard scores:</p>
+<ul>
+<li><b>LAC</b> [7]: s(x, y) = 1 − p̂<sub>y</sub>(x).</li>
+<li><b>APS</b> [8]: s(x, y) = Σ<sub>j: p̂<sub>j</sub> &gt; p̂<sub>y</sub></sub> p̂<sub>j</sub>(x) + U · p̂<sub>y</sub>(x), with U ~ Uniform(0, 1).</li>
+<li><b>RAPS</b> [9]: APS + λ · max(0, rank(y) − k<sub>reg</sub>), with λ = 0.01 and k<sub>reg</sub> = 2.</li>
+</ul>
+<h3>3.3 Marginal and class-conditional calibration</h3>
+<p>Let S be a set of calibration scores s(x<sub>i</sub>, y<sub>i</sub>) of size m. The conformal quantile is</p>
+<div class="eq">q̂(S) = the ⌈(m + 1)(1 − α)⌉-th smallest value of S, and q̂ = +∞ if ⌈(m + 1)(1 − α)⌉ &gt; m.</div>
+<p>Each label k gets a threshold τ<sub>k</sub>, and the set is C(x) = {k : s(x, k) ≤ τ<sub>k</sub>}.</p>
+<ul>
+<li><b>Marginal CP</b>: τ<sub>k</sub> = q̂(all calibration scores) for every k. Guarantee: P(Y ∈ C(X)) ≥ 1 − α [4].</li>
+<li><b>Class-conditional (CC) CP</b>: τ<sub>k</sub> = q̂(scores of calibration points with y<sub>i</sub> = k). Guarantee: P(Y ∈ C(X) | Y = k) ≥ 1 − α for every k [1], [12].</li>
+</ul>
+<h3>3.4 Why class-conditional CP breaks under strong imbalance</h3>
+<p>If class k has n<sub>k</sub> calibration points, its threshold is finite only if ⌈(n<sub>k</sub> + 1)(1 − α)⌉ ≤ n<sub>k</sub>, i.e. n<sub>k</sub> ≥ 1/α − 1 (9 points for α = 0.1, 19 for α = 0.05). Below that, τ<sub>k</sub> = +∞ and label k is placed in <i>every</i> prediction set. Coverage for class k becomes 100%, but the set no longer carries information about that class. Even just above the limit, τ<sub>k</sub> equals the largest calibration score of the class and is very unstable. Strong imbalance pushes minority classes exactly into this regime.</p>
+<h3>3.5 Proposed method: Rare-Pooled CP (RP)</h3>
+<p>RP keeps CC for classes that have enough data and pools all rare classes into one calibration group, so that they share a threshold computed from many more points.</p>
+<div class="box">
+<b>Algorithm 1 — Rare-Pooled conformal prediction</b>
+<ol class="small" style="margin:4px 0 0">
+<li>Count training examples per class, c<sub>k</sub>. Set m<sub>min</sub> = 3·⌈1/α⌉ (with a 60/20 train/calibration split, c<sub>k</sub> &lt; m<sub>min</sub> means roughly fewer than 1/α calibration points).</li>
+<li>Rare set R = {k : c<sub>k</sub> &lt; m<sub>min</sub>}. Each class k ∉ R is its own group; all classes in R form one group g<sub>R</sub>.</li>
+<li>If Σ<sub>k∈R</sub> c<sub>k</sub> &lt; m<sub>min</sub> (even the pooled group is too small), rare classes use the marginal threshold (fallback).</li>
+<li>For each group g: τ<sub>k</sub> = q̂(calibration scores of points whose label is in g) for all k ∈ g.</li>
+<li>Predict C(x) = {k : s(x, k) ≤ τ<sub>k</sub>}. RP-LAC and RP-APS use the LAC and APS scores.</li>
+</ol></div>
+<p><b>Guarantee.</b> The grouping is a fixed function of the <i>training</i> data, which is independent of the calibration and test data. Conditional on the training data, RP is therefore a Mondrian conformal predictor whose taxonomy is the label group, and the standard Mondrian argument [1], [12] gives, for every frequent class k, P(Y ∈ C(X) | Y = k) ≥ 1 − α, and for the rare group, P(Y ∈ C(X) | Y ∈ R) ≥ 1 − α. In fallback mode only the marginal guarantee holds. The price of pooling is that coverage is guaranteed for the rare classes <i>as a group</i>, not for each rare class individually. Note that we deliberately decide groups from training counts: using calibration counts would make the taxonomy depend on calibration data and could break exchangeability.</p>
+
+<h2>4. Experimental Setup</h2>
+<p><b>Datasets.</b> Four public multiclass tabular datasets (Table 1). OpenML versions are pinned by id.</p>
+<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 1.</b> Datasets. The second half of the classes (by label index) are made minority classes.</caption>
+  <thead>
+    <tr style="text-align: right;">
+      <th>Dataset</th>
+      <th>Source</th>
+      <th>Samples</th>
+      <th>Features</th>
+      <th>Classes</th>
+      <th>Minority classes</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>digits</td>
+      <td>UCI Optical Digits (scikit-learn)</td>
+      <td>1,797</td>
+      <td>64</td>
+      <td>10</td>
+      <td>5</td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>UCI Pen Digits (OpenML id 32)</td>
+      <td>10,992</td>
+      <td>16</td>
+      <td>10</td>
+      <td>5</td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>Statlog Landsat Satellite (OpenML id 182)</td>
+      <td>6,430</td>
+      <td>36</td>
+      <td>6</td>
+      <td>3</td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>UCI Letter Recognition (OpenML id 6)</td>
+      <td>20,000</td>
+      <td>16</td>
+      <td>26</td>
+      <td>13</td>
+    </tr>
+  </tbody>
+</table>
+<p><b>Controlled imbalance.</b> For each imbalance ratio ρ ∈ {1, 5, 10, 20, 50}, every minority class keeps a random 1/ρ of its examples (at least 5); majority classes are unchanged. ρ = 1 is the original data.</p>
+<p><b>Splits and leakage control.</b> Each class is split separately into 60% training, 20% calibration and 20% test, so all classes appear in all three sets. The sets do not overlap. The model and its feature scaler are fitted on training data only; calibration data are used only to compute thresholds; test data only to measure results. RP's grouping uses training counts only.</p>
+<p><b>Models.</b> Logistic Regression (with standardisation, max 3000 iterations) and Random Forest (200 trees), from scikit-learn 1.3.2 [27]. We keep default hyperparameters on purpose: the study is about the set-prediction step, which must work on top of any model.</p>
+<p><b>Methods.</b> (1) <i>Naive</i>, a non-conformal baseline that adds labels from most to least likely until the model's own probabilities sum to 1 − α; (2–4) marginal LAC, APS, RAPS; (5–7) class-conditional CC-LAC, CC-APS, CC-RAPS; (8–9) our RP-LAC and RP-APS. All conformal methods use the same model outputs and the same calibration and test points, so the comparison is fair.</p>
+<p><b>Metrics.</b> On the test set: <i>overall coverage</i>; <i>minority coverage</i> (coverage on test points from minority classes); <i>worst-class coverage</i>; <i>average set size</i> (smaller is more informative; LAC can return empty sets, so its size can be below 1); and <i>CovGap</i> [14], the mean absolute distance between per-class coverage and 1 − α, in %.</p>
+<p><b>Repetitions.</b> Each configuration is run with 10 seeds (0–9), which change the subsampling, the split, the Random Forest and the APS randomisation. For each seed we first average over datasets and models; tables show mean ± SD over the 10 seeds. The main target is α = 0.1; α = 0.05 and 0.2 are an ablation. The full grid takes about 2–3 minutes on a laptop CPU.</p>
+
+<h2>5. Results</h2>
+<h3>5.1 Main results</h3>
+<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 2.</b> Main results at α = 0.1 (target coverage 0.90), averaged over 4 datasets and 2 models; mean ± SD over 10 seeds. Ratio = majority : minority size.</caption>
+  <thead>
+    <tr style="text-align: right;">
+      <th>Ratio</th>
+      <th>Method</th>
+      <th>Overall cov.</th>
+      <th>Minority cov.</th>
+      <th>Worst-class cov.</th>
+      <th>Avg. set size</th>
+      <th>CovGap (%)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>Naive</td>
+      <td>0.986 ± 0.001</td>
+      <td>0.983 ± 0.002</td>
+      <td>0.953 ± 0.008</td>
+      <td>2.05 ± 0.02</td>
+      <td>8.56 ± 0.09</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>LAC</td>
+      <td>0.902 ± 0.005</td>
+      <td>0.874 ± 0.006</td>
+      <td>0.721 ± 0.016</td>
+      <td>1.07 ± 0.01</td>
+      <td>6.28 ± 0.25</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>APS</td>
+      <td>0.901 ± 0.006</td>
+      <td>0.903 ± 0.007</td>
+      <td>0.818 ± 0.012</td>
+      <td>1.46 ± 0.03</td>
+      <td>3.53 ± 0.22</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>RAPS</td>
+      <td>0.901 ± 0.006</td>
+      <td>0.903 ± 0.007</td>
+      <td>0.818 ± 0.012</td>
+      <td>1.42 ± 0.03</td>
+      <td>3.52 ± 0.24</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>CC-LAC</td>
+      <td>0.908 ± 0.006</td>
+      <td>0.905 ± 0.010</td>
+      <td>0.834 ± 0.014</td>
+      <td>1.17 ± 0.02</td>
+      <td>3.30 ± 0.23</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>CC-APS</td>
+      <td>0.906 ± 0.006</td>
+      <td>0.908 ± 0.008</td>
+      <td>0.835 ± 0.012</td>
+      <td>1.53 ± 0.03</td>
+      <td>3.31 ± 0.25</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>CC-RAPS</td>
+      <td>0.906 ± 0.006</td>
+      <td>0.908 ± 0.008</td>
+      <td>0.836 ± 0.012</td>
+      <td>1.50 ± 0.04</td>
+      <td>3.31 ± 0.28</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>RP-LAC</td>
+      <td>0.908 ± 0.006</td>
+      <td>0.905 ± 0.010</td>
+      <td>0.834 ± 0.014</td>
+      <td>1.17 ± 0.02</td>
+      <td>3.30 ± 0.23</td>
+    </tr>
+    <tr>
+      <td>1</td>
+      <td>RP-APS</td>
+      <td>0.906 ± 0.006</td>
+      <td>0.908 ± 0.008</td>
+      <td>0.835 ± 0.012</td>
+      <td>1.53 ± 0.03</td>
+      <td>3.31 ± 0.25</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>Naive</td>
+      <td>0.989 ± 0.001</td>
+      <td>0.935 ± 0.010</td>
+      <td>0.818 ± 0.035</td>
+      <td>1.82 ± 0.01</td>
+      <td>9.58 ± 0.41</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>LAC</td>
+      <td>0.904 ± 0.008</td>
+      <td>0.496 ± 0.047</td>
+      <td>0.182 ± 0.039</td>
+      <td>1.01 ± 0.01</td>
+      <td>23.98 ± 2.05</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>APS</td>
+      <td>0.899 ± 0.007</td>
+      <td>0.873 ± 0.017</td>
+      <td>0.679 ± 0.028</td>
+      <td>1.37 ± 0.04</td>
+      <td>7.40 ± 0.46</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>RAPS</td>
+      <td>0.898 ± 0.007</td>
+      <td>0.869 ± 0.016</td>
+      <td>0.667 ± 0.022</td>
+      <td>1.33 ± 0.03</td>
+      <td>7.47 ± 0.48</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>CC-LAC</td>
+      <td>0.911 ± 0.008</td>
+      <td>0.947 ± 0.019</td>
+      <td>0.813 ± 0.028</td>
+      <td>3.07 ± 0.14</td>
+      <td>5.64 ± 0.49</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>CC-APS</td>
+      <td>0.908 ± 0.009</td>
+      <td>0.939 ± 0.023</td>
+      <td>0.813 ± 0.032</td>
+      <td>3.36 ± 0.16</td>
+      <td>5.53 ± 0.58</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>CC-RAPS</td>
+      <td>0.908 ± 0.009</td>
+      <td>0.941 ± 0.021</td>
+      <td>0.812 ± 0.030</td>
+      <td>3.51 ± 0.16</td>
+      <td>5.54 ± 0.60</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>RP-LAC</td>
+      <td>0.909 ± 0.009</td>
+      <td>0.922 ± 0.029</td>
+      <td>0.766 ± 0.045</td>
+      <td>1.85 ± 0.15</td>
+      <td>6.18 ± 0.68</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>RP-APS</td>
+      <td>0.906 ± 0.009</td>
+      <td>0.912 ± 0.029</td>
+      <td>0.760 ± 0.052</td>
+      <td>2.15 ± 0.17</td>
+      <td>6.16 ± 0.86</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>Naive</td>
+      <td>0.990 ± 0.001</td>
+      <td>0.802 ± 0.048</td>
+      <td>0.406 ± 0.147</td>
+      <td>1.56 ± 0.02</td>
+      <td>16.04 ± 1.99</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>LAC</td>
+      <td>0.902 ± 0.005</td>
+      <td>0.142 ± 0.028</td>
+      <td>0.003 ± 0.010</td>
+      <td>0.97 ± 0.01</td>
+      <td>40.51 ± 1.17</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>APS</td>
+      <td>0.900 ± 0.007</td>
+      <td>0.695 ± 0.064</td>
+      <td>0.256 ± 0.084</td>
+      <td>1.23 ± 0.02</td>
+      <td>16.78 ± 2.38</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>RAPS</td>
+      <td>0.900 ± 0.007</td>
+      <td>0.680 ± 0.072</td>
+      <td>0.250 ± 0.075</td>
+      <td>1.21 ± 0.02</td>
+      <td>17.34 ± 2.72</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>CC-LAC</td>
+      <td>0.910 ± 0.005</td>
+      <td>1.000 ± 0.000</td>
+      <td>0.862 ± 0.009</td>
+      <td>7.47 ± 0.01</td>
+      <td>6.51 ± 0.14</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>CC-APS</td>
+      <td>0.906 ± 0.006</td>
+      <td>1.000 ± 0.000</td>
+      <td>0.859 ± 0.014</td>
+      <td>7.70 ± 0.02</td>
+      <td>6.48 ± 0.23</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>CC-RAPS</td>
+      <td>0.906 ± 0.007</td>
+      <td>1.000 ± 0.000</td>
+      <td>0.859 ± 0.014</td>
+      <td>7.67 ± 0.02</td>
+      <td>6.48 ± 0.24</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>RP-LAC</td>
+      <td>0.903 ± 0.006</td>
+      <td>0.717 ± 0.023</td>
+      <td>0.542 ± 0.057</td>
+      <td>2.45 ± 0.86</td>
+      <td>17.04 ± 0.54</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>RP-APS</td>
+      <td>0.903 ± 0.006</td>
+      <td>0.859 ± 0.043</td>
+      <td>0.525 ± 0.077</td>
+      <td>2.68 ± 0.78</td>
+      <td>11.31 ± 1.74</td>
+    </tr>
+  </tbody>
+</table>
+<p><b>Marginal CP hides poor minority coverage.</b> All marginal methods (LAC, APS, RAPS) reach overall coverage of about 0.90 at every ratio, as the theory promises (Table 2). But minority coverage falls as imbalance grows (Fig. 1). LAC is hit hardest: from 0.874 ± 0.006 on balanced data to 0.496 ± 0.047 at ratio 10 and 0.142 ± 0.028 at ratio 50, with worst-class coverage close to zero. LAC makes the smallest sets precisely by excluding labels with low probability, and rare classes get low probabilities. APS and RAPS degrade more slowly (0.695 and 0.680 at ratio 50) because they include labels by rank.</p>
+<p><b>The naive baseline is not a safe alternative.</b> Trusting the model's probabilities over-covers on average (0.99) with larger sets, yet still under-covers the minority at high imbalance (0.802 at ratio 50, worst class 0.406). It gives no guarantee in either direction.</p>
+<p><b>Class-conditional CP fixes coverage but loses information.</b> CC methods meet the target for minority classes at every ratio. However, their average set size grows from 1.17 (CC-LAC, ratio 1) to 3.07 at ratio 10 and 7.47 at ratio 50 (Fig. 2). At ratio 50, minority coverage is exactly 1.000 ± 0.000: the minority thresholds are infinite (Section 3.4) and every minority label is added to every set. Table 3 shows the link to calibration size: on <i>digits</i> at ratio 10 there are only about 3 calibration points per minority class, and CC-LAC sets have size 5.85 although the classifier is 96–97% accurate.</p>
+<figure><img src="../results/figures/fig1_minority_coverage.png"><figcaption><b>Fig. 1.</b> Coverage on minority classes versus imbalance ratio (α = 0.1; mean ± SD over 10 seeds). The dash-dot line is the 0.90 target. Marginal methods (blue) fall below the target; class-conditional methods (dashed) reach 1.0 by including rare labels everywhere; RP (green, purple) stays near the target until the fallback regime.</figcaption></figure>
+<figure><img src="../results/figures/fig2_set_size.png"><figcaption><b>Fig. 2.</b> Average prediction-set size versus imbalance ratio (log scale, α = 0.1). Class-conditional sets grow quickly with imbalance; RP sets stay much smaller.</figcaption></figure>
+
+<h3>5.2 Rare-Pooled CP</h3>
+<p>On average over all settings (Table 2), RP sits between marginal and class-conditional CP. At ratio 5 RP-LAC reaches minority coverage 0.917 with sets of size 1.26, against 2.46 for CC-LAC; at ratio 10 it reaches 0.922 with size 1.85 against 3.07. The averages at ratios 20 and 50 mix very different situations, so Table 5 breaks them down by the regime RP is in.</p>
+<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 5.</b> Minority coverage / average set size per dataset and ratio (α = 0.1, mean over 2 models and 10 seeds). "= CC": no rare class, RP equals CC. "pooled": rare classes share a threshold. "fallback": the pooled group is too small and rare classes use the marginal threshold.</caption>
+  <thead>
+    <tr style="text-align: right;">
+      <th>Dataset</th>
+      <th>Ratio</th>
+      <th>RP regime</th>
+      <th>APS</th>
+      <th>CC-LAC</th>
+      <th>RP-LAC</th>
+      <th>RP-APS</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>digits</td>
+      <td>5</td>
+      <td>pooled</td>
+      <td>0.95 / 1.25</td>
+      <td>1.00 / 5.78</td>
+      <td>0.95 / 0.97</td>
+      <td>0.92 / 1.30</td>
+    </tr>
+    <tr>
+      <td>digits</td>
+      <td>10</td>
+      <td>pooled</td>
+      <td>0.92 / 1.23</td>
+      <td>1.00 / 5.85</td>
+      <td>0.90 / 0.99</td>
+      <td>0.89 / 1.32</td>
+    </tr>
+    <tr>
+      <td>digits</td>
+      <td>20</td>
+      <td>fallback</td>
+      <td>0.84 / 1.22</td>
+      <td>1.00 / 5.88</td>
+      <td>0.12 / 0.88</td>
+      <td>0.84 / 1.28</td>
+    </tr>
+    <tr>
+      <td>digits</td>
+      <td>50</td>
+      <td>fallback</td>
+      <td>0.63 / 1.13</td>
+      <td>1.00 / 5.90</td>
+      <td>0.04 / 0.90</td>
+      <td>0.63 / 1.18</td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>5</td>
+      <td>= CC</td>
+      <td>0.92 / 1.06</td>
+      <td>0.92 / 0.94</td>
+      <td>0.92 / 0.94</td>
+      <td>0.90 / 1.07</td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>10</td>
+      <td>= CC</td>
+      <td>0.92 / 1.04</td>
+      <td>0.93 / 0.96</td>
+      <td>0.93 / 0.96</td>
+      <td>0.90 / 1.09</td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>20</td>
+      <td>= CC</td>
+      <td>0.89 / 1.02</td>
+      <td>0.92 / 1.10</td>
+      <td>0.92 / 1.10</td>
+      <td>0.90 / 1.23</td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>50</td>
+      <td>pooled</td>
+      <td>0.88 / 0.99</td>
+      <td>1.00 / 5.89</td>
+      <td>0.96 / 1.49</td>
+      <td>0.94 / 1.62</td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>5</td>
+      <td>= CC</td>
+      <td>0.83 / 1.10</td>
+      <td>0.91 / 1.25</td>
+      <td>0.91 / 1.25</td>
+      <td>0.91 / 1.36</td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>10</td>
+      <td>= CC</td>
+      <td>0.81 / 1.05</td>
+      <td>0.91 / 1.41</td>
+      <td>0.91 / 1.41</td>
+      <td>0.91 / 1.52</td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>20</td>
+      <td>pooled</td>
+      <td>0.77 / 1.01</td>
+      <td>0.98 / 3.02</td>
+      <td>0.95 / 1.90</td>
+      <td>0.95 / 1.96</td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>50</td>
+      <td>pooled</td>
+      <td>0.69 / 0.97</td>
+      <td>1.00 / 3.89</td>
+      <td>0.96 / 2.23</td>
+      <td>0.96 / 2.29</td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>5</td>
+      <td>= CC</td>
+      <td>0.88 / 2.31</td>
+      <td>0.89 / 1.87</td>
+      <td>0.89 / 1.87</td>
+      <td>0.90 / 2.68</td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>10</td>
+      <td>= CC</td>
+      <td>0.84 / 2.17</td>
+      <td>0.95 / 4.05</td>
+      <td>0.95 / 4.05</td>
+      <td>0.95 / 4.68</td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>20</td>
+      <td>pooled</td>
+      <td>0.75 / 2.00</td>
+      <td>1.00 / 14.20</td>
+      <td>0.92 / 2.35</td>
+      <td>0.91 / 2.98</td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>50</td>
+      <td>pooled</td>
+      <td>0.59 / 1.84</td>
+      <td>1.00 / 14.20</td>
+      <td>0.91 / 5.19</td>
+      <td>0.90 / 5.61</td>
+    </tr>
+  </tbody>
+</table>
+<p><b>When pooling is active, RP gives valid and informative sets.</b> In the seven "pooled" settings of Table 5, RP-LAC reaches minority coverage between 0.90 and 0.96 (mean 0.94), so the target is met, while the average set size is 2.16 against 7.55 for CC-LAC, a reduction of 71%. The largest gains are on <i>letter</i> (ratio 20: size 2.35 vs 14.20) and <i>pendigits</i> (ratio 50: 1.49 vs 5.89). Compared with marginal APS, which has similar set sizes in several of these cells, RP keeps coverage on target where APS drops to 0.59–0.88.</p>
+<p><b>Failure case: fallback.</b> On <i>digits</i> at ratios 20 and 50 the five minority classes together have only about 15 training examples, below m<sub>min</sub> = 30. RP then uses the marginal threshold and inherits marginal CP's problem: RP-LAC minority coverage drops to 0.12 and 0.04. RP-APS degrades less (0.84 and 0.63) thanks to the APS score. This is a real limit: with roughly 1–2 calibration points per rare class, no method can give a guarantee for those classes without making them appear in every set, as CC does.</p>
+<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 3.</b> Minority coverage (mean ± SD) and average set size per dataset at ratio 10, α = 0.1. The second column shows the smallest number of calibration points of any minority class.</caption>
+  <thead>
+    <tr style="text-align: right;">
+      <th>Dataset</th>
+      <th>Min. cal. / minority class</th>
+      <th>LAC</th>
+      <th>APS</th>
+      <th>CC-LAC</th>
+      <th>RP-LAC</th>
+      <th>RP-APS</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>digits</td>
+      <td>3</td>
+      <td>0.397 ± 0.133<br><small>size 0.92</small></td>
+      <td>0.922 ± 0.063<br><small>size 1.23</small></td>
+      <td>1.000 ± 0.000<br><small>size 5.85</small></td>
+      <td>0.900 ± 0.067<br><small>size 0.99</small></td>
+      <td>0.894 ± 0.071<br><small>size 1.32</small></td>
+    </tr>
+    <tr>
+      <td>pendigits</td>
+      <td>21</td>
+      <td>0.586 ± 0.041<br><small>size 0.91</small></td>
+      <td>0.922 ± 0.022<br><small>size 1.04</small></td>
+      <td>0.927 ± 0.029<br><small>size 0.96</small></td>
+      <td>0.927 ± 0.029<br><small>size 0.96</small></td>
+      <td>0.899 ± 0.035<br><small>size 1.09</small></td>
+    </tr>
+    <tr>
+      <td>satimage</td>
+      <td>12</td>
+      <td>0.338 ± 0.051<br><small>size 0.91</small></td>
+      <td>0.809 ± 0.033<br><small>size 1.05</small></td>
+      <td>0.908 ± 0.058<br><small>size 1.41</small></td>
+      <td>0.908 ± 0.058<br><small>size 1.41</small></td>
+      <td>0.910 ± 0.064<br><small>size 1.52</small></td>
+    </tr>
+    <tr>
+      <td>letter</td>
+      <td>15</td>
+      <td>0.665 ± 0.028<br><small>size 1.32</small></td>
+      <td>0.841 ± 0.019<br><small>size 2.17</small></td>
+      <td>0.953 ± 0.013<br><small>size 4.05</small></td>
+      <td>0.953 ± 0.013<br><small>size 4.05</small></td>
+      <td>0.947 ± 0.014<br><small>size 4.68</small></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>5.3 Effect of α and of the classifier</h3>
+<p>Fig. 3 repeats the comparison at ratio 10 for α ∈ {0.05, 0.1, 0.2}. A smaller α makes the problem harder because each class needs at least 1/α − 1 calibration points: at α = 0.05 CC-LAC sets grow to 6.2 on average, while RP-LAC stays at 1.86 but its minority coverage (0.88) falls below the 0.95 target because more settings enter fallback (m<sub>min</sub> = 60). RP-APS reaches the target (0.95) with sets of 2.36. At α = 0.2 all class-aware methods are close to each other. Table 4 shows that the conclusions hold for both classifiers: the more accurate Random Forest does not save marginal LAC on minority classes (0.455), and RP-LAC gives smaller sets than CC-LAC for both models.</p>
+<figure><img src="../results/figures/fig3_alpha_ablation.png" style="max-width:92%"><figcaption><b>Fig. 3.</b> Ablation over the target level α at ratio 10. Left: minority coverage (dash-dot = target 1 − α). Right: average set size.</figcaption></figure>
+<table class="dataframe tbl"><caption class="tcap" style="caption-side: top; text-align: justify"><b>Table 4.</b> Results by classifier at ratio 10, α = 0.1 (minority coverage and average set size; accuracy is top-1 test accuracy).</caption>
+  <thead>
+    <tr style="text-align: right;">
+      <th>Model</th>
+      <th>Accuracy</th>
+      <th>Naive</th>
+      <th>LAC</th>
+      <th>CC-LAC</th>
+      <th>RP-LAC</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Logistic Regression</td>
+      <td>0.923 ± 0.004</td>
+      <td>0.907<br><small>size 1.58</small></td>
+      <td>0.538<br><small>size 1.11</small></td>
+      <td>0.942<br><small>size 3.13</small></td>
+      <td>0.919<br><small>size 1.91</small></td>
+    </tr>
+    <tr>
+      <td>Random Forest</td>
+      <td>0.960 ± 0.003</td>
+      <td>0.963<br><small>size 2.07</small></td>
+      <td>0.455<br><small>size 0.92</small></td>
+      <td>0.952<br><small>size 3.01</small></td>
+      <td>0.925<br><small>size 1.79</small></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>6. Discussion</h2>
+<p><b>What this means in practice.</b> (1) Reporting only overall coverage is not enough on imbalanced data; per-class or minority coverage should always be reported. (2) Marginal LAC, although it gives the smallest sets, should be avoided when rare classes matter. (3) Before using class-conditional CP, practitioners should count calibration points per class: below 1/α − 1 the method is guaranteed to include that class everywhere. (4) In that situation, pooling rare classes (RP) is a cheap, assumption-free way to keep a group-level guarantee with much smaller sets, as long as the pooled group itself has enough data.</p>
+<p><b>Limitations.</b> (i) RP's guarantee for rare classes is for the group, not for each rare class; one rare class could still be under-covered while the group average is fine. (ii) The pooling threshold m<sub>min</sub> = 3·⌈1/α⌉ was fixed in advance and not tuned; for example on <i>letter</i> at ratio 10, classes with about 15 calibration points are not pooled and CC still produces large sets (size 4.05). A larger m<sub>min</sub> might help, at the cost of weaker per-class guarantees. (iii) In the fallback regime RP gives no minority guarantee. (iv) We used four datasets, two classical models and artificially induced imbalance; naturally imbalanced data, deep models and distribution shift were not studied. (v) We did not compare to clustered CP [14] or conditional-guarantee methods [15], which need extra calibration splits or modelling.</p>
+
+<h2>7. Conclusion</h2>
+<p>We studied how class imbalance affects conformal prediction for rare classes. Marginal CP keeps its 90% promise on average but can cover rare classes as little as 14% of the time; class-conditional CP restores coverage but, once a class has fewer than 1/α − 1 calibration points, does so by placing that class in every set. Our simple Rare-Pooled CP keeps a finite-sample guarantee for the rare group and, where pooling is active, meets the target with sets 71% smaller than class-conditional CP. Future work includes choosing the pooling rule from data, combining RP with clustered CP, and testing on naturally imbalanced, high-stakes datasets.</p>
+
+<p class="small"><b>Reproducibility.</b> All code is publicly available on GitHub. <code>python run_all.py</code> regenerates every number, table and figure (fixed seeds 0–9; Python 3.9.13, numpy 1.26.4, pandas 2.1.4, scikit-learn 1.3.2, matplotlib 3.8.2). Two consecutive runs produced byte-identical result files.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>V. Vovk, A. Gammerman, and G. Shafer, <i>Algorithmic Learning in a Random World</i>. New York: Springer, 2005.</li>
+<li>G. Shafer and V. Vovk, "A tutorial on conformal prediction," <i>J. Mach. Learn. Res.</i>, vol. 9, pp. 371–421, 2008.</li>
+<li>H. Papadopoulos, K. Proedrou, V. Vovk, and A. Gammerman, "Inductive confidence machines for regression," in <i>Proc. ECML</i>, 2002, pp. 345–356.</li>
+<li>J. Lei, M. G'Sell, A. Rinaldo, R. J. Tibshirani, and L. Wasserman, "Distribution-free predictive inference for regression," <i>J. Amer. Statist. Assoc.</i>, vol. 113, no. 523, pp. 1094–1111, 2018.</li>
+<li>A. N. Angelopoulos and S. Bates, "Conformal prediction: A gentle introduction," <i>Found. Trends Mach. Learn.</i>, vol. 16, no. 4, pp. 494–591, 2023.</li>
+<li>M. Fontana, G. Zeni, and S. Vantini, "Conformal prediction: A unified review of theory and new challenges," <i>Bernoulli</i>, vol. 29, no. 1, pp. 1–23, 2023.</li>
+<li>M. Sadinle, J. Lei, and L. Wasserman, "Least ambiguous set-valued classifiers with bounded error levels," <i>J. Amer. Statist. Assoc.</i>, vol. 114, no. 525, pp. 223–234, 2019.</li>
+<li>Y. Romano, M. Sesia, and E. J. Candès, "Classification with valid and adaptive coverage," in <i>Proc. NeurIPS</i>, 2020.</li>
+<li>A. N. Angelopoulos, S. Bates, J. Malik, and M. I. Jordan, "Uncertainty sets for image classifiers using conformal prediction," in <i>Proc. ICLR</i>, 2021.</li>
+<li>J. Huang, H. Xi, L. Zhang, H. Yao, Y. Qiu, and H. Wei, "Conformal prediction for deep classifier via label ranking," in <i>Proc. ICML</i>, PMLR 235, pp. 20331–20347, 2024.</li>
+<li>D. Stutz, K. Dvijotham, A. T. Cemgil, and A. Doucet, "Learning optimal conformal classifiers," in <i>Proc. ICLR</i>, 2022.</li>
+<li>V. Vovk, "Conditional validity of inductive conformal predictors," in <i>Proc. ACML</i>, PMLR 25, pp. 475–490, 2012.</li>
+<li>R. F. Barber, E. J. Candès, A. Ramdas, and R. J. Tibshirani, "The limits of distribution-free conditional predictive inference," <i>Inf. Inference</i>, vol. 10, no. 2, pp. 455–482, 2021.</li>
+<li>T. Ding, A. N. Angelopoulos, S. Bates, M. I. Jordan, and R. J. Tibshirani, "Class-conditional conformal prediction with many classes," in <i>Proc. NeurIPS</i>, 2023.</li>
+<li>I. Gibbs, J. J. Cherian, and E. J. Candès, "Conformal prediction with conditional guarantees," arXiv:2305.12616, 2023.</li>
+<li>Y. Romano, R. F. Barber, C. Sabatti, and E. J. Candès, "With malice toward none: Assessing uncertainty via equalized coverage," <i>Harvard Data Sci. Rev.</i>, vol. 2, no. 2, 2020.</li>
+<li>C. Lu, A. Lemay, K. Chang, K. Höbel, and J. Kalpathy-Cramer, "Fair conformal predictors for applications in medical imaging," in <i>Proc. AAAI</i>, 2022.</li>
+<li>M. Cauchois, S. Gupta, and J. C. Duchi, "Knowing what you know: Valid and validated confidence sets in multiclass and multilabel prediction," <i>J. Mach. Learn. Res.</i>, vol. 22, no. 81, pp. 1–42, 2021.</li>
+<li>R. J. Tibshirani, R. F. Barber, E. J. Candès, and A. Ramdas, "Conformal prediction under covariate shift," in <i>Proc. NeurIPS</i>, 2019.</li>
+<li>N. V. Chawla, K. W. Bowyer, L. O. Hall, and W. P. Kegelmeyer, "SMOTE: Synthetic minority over-sampling technique," <i>J. Artif. Intell. Res.</i>, vol. 16, pp. 321–357, 2002.</li>
+<li>H. He and E. A. Garcia, "Learning from imbalanced data," <i>IEEE Trans. Knowl. Data Eng.</i>, vol. 21, no. 9, pp. 1263–1284, 2009.</li>
+<li>J. M. Johnson and T. M. Khoshgoftaar, "Survey on deep learning with class imbalance," <i>J. Big Data</i>, vol. 6, art. 27, 2019.</li>
+<li>C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, "On calibration of modern neural networks," in <i>Proc. ICML</i>, 2017, pp. 1321–1330.</li>
+<li>L. Grinsztajn, E. Oyallon, and G. Varoquaux, "Why do tree-based models still outperform deep learning on typical tabular data?" in <i>Proc. NeurIPS Datasets and Benchmarks Track</i>, 2022.</li>
+<li>R. Shwartz-Ziv and A. Armon, "Tabular data: Deep learning is not all you need," <i>Inf. Fusion</i>, vol. 81, pp. 84–90, 2022.</li>
+<li>L. Breiman, "Random forests," <i>Mach. Learn.</i>, vol. 45, no. 1, pp. 5–32, 2001.</li>
+<li>F. Pedregosa <i>et al.</i>, "Scikit-learn: Machine learning in Python," <i>J. Mach. Learn. Res.</i>, vol. 12, pp. 2825–2830, 2011.</li>
+<li>J. Vanschoren, J. N. van Rijn, B. Bischl, and L. Torgo, "OpenML: Networked science in machine learning," <i>SIGKDD Explor.</i>, vol. 15, no. 2, pp. 49–60, 2014.</li>
+<li>T. Löfström, H. Boström, H. Linusson, and U. Johansson, "Bias reduction through conditional conformal prediction," <i>Intell. Data Anal.</i>, vol. 19, no. 6, pp. 1355–1375, 2015.</li>
+<li>D. Dua and C. Graff, "UCI Machine Learning Repository," Univ. of California, Irvine, 2019. [Online]. Available: https://archive.ics.uci.edu</li>
+</ol>
+</body></html>
